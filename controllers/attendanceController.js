@@ -1,28 +1,51 @@
-exports.getAttendance = (req, res) => {
-  res.json({
-    recentActivity: [
-      { date: '2023-09-14', checkIn: '09:02:45', checkOut: '17:30:12', workHours: '8h 27m', location: 'Office', status: 'Completed' },
-      { date: '2023-09-13', checkIn: '09:15:33', checkOut: '18:05:47', workHours: '8h 50m', location: 'Remote', status: 'Completed' },
-      { date: '2023-09-12', checkIn: '09:00:12', checkOut: '17:45:23', workHours: '8h 45m', location: 'Office', status: 'Completed' }
-    ],
-    weeklyHours: [
-      { day: 'Mon', hours: 7.5 },
-      { day: 'Tue', hours: 8.2 },
-      { day: 'Wed', hours: 7 },
-      { day: 'Thu', hours: 8 },
-      { day: 'Fri', hours: 7.2 },
-      { day: 'Sat', hours: 0 },
-      { day: 'Sun', hours: 0 }
-    ]
-  });
+const Attendance = require('../models/attendance');
+
+exports.getAttendance = async (req, res) => {
+  try {
+    // For demo, use a static userId. Replace with real user auth in production.
+    const userId = req.query.userId || 'demo-user';
+    const records = await Attendance.find({ userId }).sort({ checkIn: -1 }).limit(7);
+    const recentActivity = records.map(r => ({
+      date: r.checkIn ? r.checkIn.toISOString().slice(0,10) : '',
+      checkIn: r.checkIn ? r.checkIn.toLocaleTimeString() : '',
+      checkOut: r.checkOut ? r.checkOut.toLocaleTimeString() : '',
+      workHours: r.checkIn && r.checkOut ? `${Math.floor((r.checkOut - r.checkIn)/3600000)}h ${Math.floor(((r.checkOut - r.checkIn)%3600000)/60000)}m` : '',
+      location: r.location || '',
+      status: r.status
+    }));
+    // Weekly hours calculation
+    const weeklyHours = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(day => {
+      const rec = records.find(r => r.checkIn && new Date(r.checkIn).toLocaleDateString('en-US',{weekday:'short'}) === day);
+      return { day, hours: rec && rec.checkIn && rec.checkOut ? Math.round((rec.checkOut-rec.checkIn)/3600000*10)/10 : 0 };
+    });
+    res.json({ recentActivity, weeklyHours });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to fetch attendance' });
+  }
 };
 
-exports.checkIn = (req, res) => {
-  // Simulate check-in
-  res.json({ success: true, time: new Date().toLocaleTimeString() });
+exports.checkIn = async (req, res) => {
+  try {
+    const userId = req.body.userId || 'demo-user';
+    const location = req.body.location || 'Office';
+    const attendance = new Attendance({ userId, checkIn: new Date(), location });
+    await attendance.save();
+    res.json({ success: true, time: attendance.checkIn.toLocaleTimeString() });
+  } catch (err) {
+    res.status(500).json({ success: false, error: 'Check-in failed' });
+  }
 };
 
-exports.checkOut = (req, res) => {
-  // Simulate check-out
-  res.json({ success: true, time: new Date().toLocaleTimeString() });
+exports.checkOut = async (req, res) => {
+  try {
+    const userId = req.body.userId || 'demo-user';
+    // Find latest check-in without checkOut
+    const attendance = await Attendance.findOne({ userId, checkOut: null }).sort({ checkIn: -1 });
+    if (!attendance) return res.status(400).json({ success: false, error: 'No active check-in' });
+    attendance.checkOut = new Date();
+    await attendance.save();
+    res.json({ success: true, time: attendance.checkOut.toLocaleTimeString() });
+  } catch (err) {
+    res.status(500).json({ success: false, error: 'Check-out failed' });
+  }
 };
