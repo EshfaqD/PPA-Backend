@@ -4,5 +4,7 @@ const leaveController = require('../controllers/leaveController');
 
 router.get('/', leaveController.getLeaves);
 router.post('/request', leaveController.requestLeave);
+router.put('/:id', leaveController.updateLeave);
+router.delete('/:id', leaveController.deleteLeave);
 
 module.exports = router;
